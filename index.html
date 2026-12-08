@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rowing Log</title>
+<style>
+body{font-family:-apple-system,Helvetica,Arial,sans-serif;margin:20px;max-width:900px;color:#222}
+fieldset{margin-bottom:20px;border:1px solid #ccc;border-radius:6px;padding:12px}
+label{display:block;margin:6px 0 2px}
+input,textarea{font-size:16px;padding:4px;width:100%;box-sizing:border-box}
+button{font-size:15px;padding:6px 12px;margin:4px 4px 4px 0}
+table{border-collapse:collapse;width:100%;margin-top:8px}
+th,td{border-bottom:1px solid #ddd;padding:6px;text-align:left;font-size:14px}
+.num{text-align:right}
+#preview{font-weight:bold;margin-top:8px}
+</style>
+</head>
+<body>
+<h1>Rowing Log</h1>
+
+<fieldset>
+<legend>New session</legend>
+<label>Date <input type="date" id="date"></label>
+<label>Time <input type="time" id="time"></label>
+<label>Distance (meters) <input type="number" id="meters" min="0" step="any"></label>
+<div id="preview"></div>
+<label>Notes <textarea id="notes" rows="2"></textarea></label>
+<button id="saveBtn">Save session</button>
+<span id="msg"></span>
+</fieldset>
+
+<fieldset>
+<legend>Last 5 sessions</legend>
+<table>
+<thead><tr><th>Date</th><th>Time</th><th class="num">Meters</th><th class="num">Miles</th><th>Notes</th><th></th></tr></thead>
+<tbody id="recent"></tbody>
+</table>
+</fieldset>
+
+<fieldset>
+<legend>Backup</legend>
+<button id="exportBtn">Export JSON</button>
+<label>Import JSON file <input type="file" id="importFile" accept="application/json"></label>
+</fieldset>
+
+<script>
+const METERS_PER_MILE = 1609.344;
+const KEY = "rowLog";
+
+function load(){ try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch(e) { return []; } }
+function save(list){ localStorage.setItem(KEY, JSON.stringify(list)); }
+function toMiles(m){ return m / METERS_PER_MILE; }
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+function setNow(){
+  const d = new Date();
+  const pad = n => String(n).padStart(2, "0");
+  document.getElementById("date").value = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+  document.getElementById("time").value = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function updatePreview(){
+  const m = parseFloat(document.getElementById("meters").value);
+  document.getElementById("preview").textContent = isNaN(m) ? "" : `${m} m = ${toMiles(m).toFixed(3)} miles`;
+}
+
+function render(){
+  const recent = load().slice(-5).reverse();
+  document.getElementById("recent").innerHTML = recent.map(e =>
+    `<tr><td>${esc(e.date)}</td><td>${esc(e.time)}</td><td class="num">${e.meters}</td>` +
+    `<td class="num">${toMiles(e.meters).toFixed(3)}</td><td>${esc(e.notes)}</td>` +
+    `<td><button class="del" data-id="${esc(e.id)}">Delete</button></td></tr>`
+  ).join("");
+}
+
+document.getElementById("meters").addEventListener("input", updatePreview);
+
+document.getElementById("saveBtn").addEventListener("click", () => {
+  const date = document.getElementById("date").value;
+  const time = document.getElementById("time").value;
+  const meters = parseFloat(document.getElementById("meters").value);
+  const notes = document.getElementById("notes").value.trim();
+  const msg = document.getElementById("msg");
+  if (!date || !time || isNaN(meters) || meters < 0) {
+    msg.textContent = "Please enter a date, time, and a distance of 0 or more.";
+    return;
+  }
+  const list = load();
+  list.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), date, time, meters, notes });
+  save(list);
+  document.getElementById("meters").value = "";
+  document.getElementById("notes").value = "";
+  updatePreview();
+  render();
+  msg.textContent = "Saved.";
+});
+
+document.getElementById("recent").addEventListener("click", e => {
+  if (!e.target.classList.contains("del")) return;
+  if (!confirm("Delete this session?")) return;
+  save(load().filter(x => x.id !== e.target.dataset.id));
+  render();
+});
+
+document.getElementById("exportBtn").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(load(), null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "rowing-log.json";
+  a.click();
+});
+
+document.getElementById("importFile").addEventListener("change", e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const incoming = JSON.parse(reader.result);
+      if (!Array.isArray(incoming)) throw new Error("not a list");
+      const list = load();
+      const ids = new Set(list.map(x => x.id));
+      incoming.forEach(x => { if (x && !ids.has(x.id)) list.push(x); });
+      save(list);
+      render();
+      document.getElementById("msg").textContent = "Import complete.";
+    } catch (err) {
+      alert("That file could not be imported.");
+    }
+  };
+  reader.readAsText(file);
+});
+
+setNow();
+render();
+</script>
+</body>
+</html>
