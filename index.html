@@ -4,136 +4,351 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rowing Log</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-body{font-family:-apple-system,Helvetica,Arial,sans-serif;margin:20px;max-width:900px;color:#222}
-fieldset{margin-bottom:20px;border:1px solid #ccc;border-radius:6px;padding:12px}
-label{display:block;margin:6px 0 2px}
-input,textarea{font-size:16px;padding:4px;width:100%;box-sizing:border-box}
-button{font-size:15px;padding:6px 12px;margin:4px 4px 4px 0}
-table{border-collapse:collapse;width:100%;margin-top:8px}
-th,td{border-bottom:1px solid #ddd;padding:6px;text-align:left;font-size:14px}
-.num{text-align:right}
-#preview{font-weight:bold;margin-top:8px}
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, Helvetica, Arial, sans-serif; background: #f4f6f8; color: #222; }
+  header { background: #1d3b5c; color: #fff; padding: 10px 16px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0 12px 0 0; }
+  header button { background: #fff; color: #1d3b5c; border: 0; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 14px; }
+  header button.active { background: #8fc1ff; }
+  main { padding: 16px; max-width: 1000px; margin: 0 auto; }
+  main section { display: none; }
+  main section.active { display: block; }
+  .card { background: #fff; border-radius: 6px; padding: 14px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  label { display: block; font-size: 13px; margin: 8px 0 4px; }
+  input, textarea { width: 100%; padding: 7px; font-size: 15px; border: 1px solid #bbb; border-radius: 4px; }
+  input[type=checkbox] { width: auto; }
+  button.primary { background: #1d3b5c; color: #fff; border: 0; padding: 8px 14px; border-radius: 4px; cursor: pointer; margin: 10px 6px 0 0; font-size: 14px; }
+  button.small { padding: 3px 8px; font-size: 12px; cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 6px; border-bottom: 1px solid #e3e6ea; vertical-align: top; }
+  .totals { font-weight: bold; margin: 10px 0; }
+  .muted { color: #666; font-size: 13px; }
+  #leafletMap { height: 480px; border-radius: 6px; margin-top: 10px; }
+  @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
-<h1>Rowing Log</h1>
+<header>
+  <h1>Rowing Log</h1>
+  <button data-tab="entry" class="active">Log entry</button>
+  <button data-tab="history">Full log</button>
+  <button data-tab="mapSection">Map</button>
+</header>
 
-<fieldset>
-<legend>New session</legend>
-<label>Date <input type="date" id="date"></label>
-<label>Time <input type="time" id="time"></label>
-<label>Distance (meters) <input type="number" id="meters" min="0" step="any"></label>
-<div id="preview"></div>
-<label>Notes <textarea id="notes" rows="2"></textarea></label>
-<button id="saveBtn">Save session</button>
-<span id="msg"></span>
-</fieldset>
+<main>
+  <section id="entry" class="active">
+    <div class="card">
+      <h2>New session</h2>
+      <form id="entryForm">
+        <div class="grid">
+          <div><label>Date</label><input type="date" id="date" required></div>
+          <div><label>Time</label><input type="time" id="time" required></div>
+        </div>
+        <label>Distance (meters)</label>
+        <input type="number" id="meters" min="1" step="any" required>
+        <div class="muted" id="milesPreview"></div>
+        <label>Notes</label>
+        <textarea id="notes" rows="2"></textarea>
+        <button class="primary" type="submit">Save session</button>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Last 5 sessions</h2>
+      <div id="recent"></div>
+    </div>
+  </section>
 
-<fieldset>
-<legend>Last 5 sessions</legend>
-<table>
-<thead><tr><th>Date</th><th>Time</th><th class="num">Meters</th><th class="num">Miles</th><th>Notes</th><th></th></tr></thead>
-<tbody id="recent"></tbody>
-</table>
-</fieldset>
+  <section id="history">
+    <div class="card">
+      <h2>Full log</h2>
+      <div class="grid">
+        <div><label>From</label><input type="date" id="fromDate"></div>
+        <div><label>To</label><input type="date" id="toDate"></div>
+      </div>
+      <div class="totals" id="totals"></div>
+      <div id="fullLog"></div>
+    </div>
+    <div class="card">
+      <h2>Backup</h2>
+      <button class="primary" id="exportBtn">Export data (JSON)</button>
+      <label>Import a backup file</label>
+      <input type="file" id="importFile" accept="application/json">
+      <div class="muted">Import adds entries you don't already have. Duplicates are skipped.</div>
+    </div>
+  </section>
 
-<fieldset>
-<legend>Backup</legend>
-<button id="exportBtn">Export JSON</button>
-<label>Import JSON file <input type="file" id="importFile" accept="application/json"></label>
-</fieldset>
+  <section id="mapSection">
+    <div class="card">
+      <h2>Route</h2>
+      <p class="muted">Click the map to place a provisional point, then press Enter or Set Point to confirm. Each mile you log moves the marker one real mile along the route.</p>
+      <label><input type="checkbox" id="straight"> Straight-line legs (use on water, not roads)</label>
+      <div class="totals" id="routeInfo"></div>
+      <button class="primary" id="setPoint">Set Point</button>
+      <button class="primary" id="loopBtn">Loop back to start</button>
+      <button class="primary" id="resetRoute">Reset route</button>
+      <div class="muted" id="routeMsg"></div>
+      <div id="leafletMap"></div>
+    </div>
+  </section>
+</main>
 
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-const METERS_PER_MILE = 1609.344;
-const KEY = "rowLog";
+const MILE = 1609.344;
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, '0');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
+const nowTime = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const fmtMi = m => (m / MILE).toFixed(2);
 
-function load(){ try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch(e) { return []; } }
-function save(list){ localStorage.setItem(KEY, JSON.stringify(list)); }
-function toMiles(m){ return m / METERS_PER_MILE; }
-function esc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+let log = JSON.parse(localStorage.getItem('rowLog') || '[]');
+let route = JSON.parse(localStorage.getItem('rowRoute') || '{"waypoints":[],"legs":[],"startMeters":0}');
 
-function setNow(){
-  const d = new Date();
-  const pad = n => String(n).padStart(2, "0");
-  document.getElementById("date").value = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
-  document.getElementById("time").value = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+function save() {
+  localStorage.setItem('rowLog', JSON.stringify(log));
+  localStorage.setItem('rowRoute', JSON.stringify(route));
 }
+function totalMeters() { return log.reduce((s, e) => s + e.meters, 0); }
+function sorted() { return [...log].sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time)); }
+function msg(t) { $('routeMsg').textContent = t; }
 
-function updatePreview(){
-  const m = parseFloat(document.getElementById("meters").value);
-  document.getElementById("preview").textContent = isNaN(m) ? "" : `${m} m = ${toMiles(m).toFixed(3)} miles`;
-}
-
-function render(){
-  const recent = load().slice(-5).reverse();
-  document.getElementById("recent").innerHTML = recent.map(e =>
-    `<tr><td>${esc(e.date)}</td><td>${esc(e.time)}</td><td class="num">${e.meters}</td>` +
-    `<td class="num">${toMiles(e.meters).toFixed(3)}</td><td>${esc(e.notes)}</td>` +
-    `<td><button class="del" data-id="${esc(e.id)}">Delete</button></td></tr>`
-  ).join("");
-}
-
-document.getElementById("meters").addEventListener("input", updatePreview);
-
-document.getElementById("saveBtn").addEventListener("click", () => {
-  const date = document.getElementById("date").value;
-  const time = document.getElementById("time").value;
-  const meters = parseFloat(document.getElementById("meters").value);
-  const notes = document.getElementById("notes").value.trim();
-  const msg = document.getElementById("msg");
-  if (!date || !time || isNaN(meters) || meters < 0) {
-    msg.textContent = "Please enter a date, time, and a distance of 0 or more.";
-    return;
-  }
-  const list = load();
-  list.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), date, time, meters, notes });
-  save(list);
-  document.getElementById("meters").value = "";
-  document.getElementById("notes").value = "";
-  updatePreview();
-  render();
-  msg.textContent = "Saved.";
-});
-
-document.getElementById("recent").addEventListener("click", e => {
-  if (!e.target.classList.contains("del")) return;
-  if (!confirm("Delete this session?")) return;
-  save(load().filter(x => x.id !== e.target.dataset.id));
-  render();
-});
-
-document.getElementById("exportBtn").addEventListener("click", () => {
-  const blob = new Blob([JSON.stringify(load(), null, 2)], { type: "application/json" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "rowing-log.json";
-  a.click();
-});
-
-document.getElementById("importFile").addEventListener("change", e => {
-  const file = e.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    try {
-      const incoming = JSON.parse(reader.result);
-      if (!Array.isArray(incoming)) throw new Error("not a list");
-      const list = load();
-      const ids = new Set(list.map(x => x.id));
-      incoming.forEach(x => { if (x && !ids.has(x.id)) list.push(x); });
-      save(list);
-      render();
-      document.getElementById("msg").textContent = "Import complete.";
-    } catch (err) {
-      alert("That file could not be imported.");
+// ---------- Tabs ----------
+document.querySelectorAll('header button').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('header button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('main section').forEach(s => s.classList.toggle('active', s.id === btn.dataset.tab));
+    if (btn.dataset.tab === 'mapSection') {
+      map.invalidateSize();
+      fitRoute();
     }
   };
-  reader.readAsText(file);
 });
 
-setNow();
-render();
+// ---------- Entry ----------
+$('date').value = today();
+$('time').value = nowTime();
+$('meters').oninput = () => {
+  const v = parseFloat($('meters').value);
+  $('milesPreview').textContent = v > 0 ? `= ${fmtMi(v)} miles` : '';
+};
+$('entryForm').onsubmit = e => {
+  e.preventDefault();
+  const meters = parseFloat($('meters').value);
+  if (!(meters > 0)) return;
+  log.push({ id: Date.now(), date: $('date').value, time: $('time').value, meters, notes: $('notes').value.trim() });
+  save();
+  $('meters').value = '';
+  $('notes').value = '';
+  $('milesPreview').textContent = '';
+  renderAll();
+};
+
+function rowsHTML(rows, withDelete) {
+  return '<table><tr><th>Date</th><th>Time</th><th>Meters</th><th>Miles</th><th>Notes</th>' +
+    (withDelete ? '<th></th>' : '') + '</tr>' +
+    rows.map(e => `<tr><td>${e.date}</td><td>${e.time}</td><td>${e.meters}</td><td>${fmtMi(e.meters)}</td><td>${esc(e.notes)}</td>` +
+      (withDelete ? `<td><button class="small" data-del="${e.id}">Delete</button></td>` : '') + '</tr>').join('') +
+    '</table>';
+}
+function renderRecent() {
+  const rows = sorted().slice(0, 5);
+  $('recent').innerHTML = rows.length ? rowsHTML(rows, false) : '<p class="muted">No sessions yet.</p>';
+}
+
+// ---------- Full log ----------
+function renderHistory() {
+  const from = $('fromDate').value, to = $('toDate').value;
+  const rows = sorted().filter(e => (!from || e.date >= from) && (!to || e.date <= to));
+  const sum = rows.reduce((s, e) => s + e.meters, 0);
+  $('totals').textContent = `${rows.length} sessions · ${sum} m · ${fmtMi(sum)} miles`;
+  $('fullLog').innerHTML = rows.length ? rowsHTML(rows, true) : '<p class="muted">No sessions in this range.</p>';
+}
+$('fromDate').onchange = renderHistory;
+$('toDate').onchange = renderHistory;
+$('fullLog').onclick = e => {
+  const id = e.target.dataset.del;
+  if (!id) return;
+  if (!confirm('Delete this session?')) return;
+  log = log.filter(x => String(x.id) !== id);
+  save();
+  renderAll();
+};
+
+// ---------- Backup ----------
+$('exportBtn').onclick = () => {
+  const url = URL.createObjectURL(new Blob([JSON.stringify({ log, route }, null, 2)], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `rowing-backup-${today()}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+$('importFile').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    const ids = new Set(log.map(x => String(x.id)));
+    (data.log || []).forEach(x => { if (!ids.has(String(x.id))) log.push(x); });
+    if (!route.waypoints.length && data.route && data.route.waypoints && data.route.waypoints.length) route = data.route;
+    save();
+    renderAll();
+    alert('Import complete.');
+  } catch (err) {
+    alert('That file could not be read as a backup.');
+  }
+};
+
+// ---------- Map ----------
+const map = L.map('leafletMap').setView([40, -100], 3);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '&copy; OpenStreetMap contributors'
+}).addTo(map);
+const routeLayer = L.layerGroup().addTo(map);
+const wpLayer = L.layerGroup().addTo(map);
+let pending = null, pendingMarker = null, rowMarker = null;
+
+map.on('click', e => {
+  pending = e.latlng;
+  if (pendingMarker) map.removeLayer(pendingMarker);
+  pendingMarker = L.circleMarker(e.latlng, { radius: 7, color: '#d33', dashArray: '4,4', fillOpacity: 0.15 }).addTo(map);
+  msg('Provisional point placed. Press Enter or Set Point to confirm.');
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && pending && $('mapSection').classList.contains('active')) confirmPending();
+});
+$('setPoint').onclick = () => confirmPending();
+$('loopBtn').onclick = () => {
+  if (route.waypoints.length < 2) { msg('Add at least two points before looping.'); return; }
+  pending = L.latLng(route.waypoints[0]);
+  confirmPending();
+};
+$('resetRoute').onclick = () => {
+  if (!confirm('Clear the route? Logged distances are kept.')) return;
+  route = { waypoints: [], legs: [], startMeters: 0 };
+  pending = null;
+  if (pendingMarker) { map.removeLayer(pendingMarker); pendingMarker = null; }
+  save();
+  drawRoute();
+  msg('Route cleared.');
+};
+
+async function confirmPending() {
+  if (!pending) return;
+  const p = [pending.lat, pending.lng];
+  pending = null;
+  if (pendingMarker) { map.removeLayer(pendingMarker); pendingMarker = null; }
+
+  if (route.waypoints.length === 0) {
+    route = { waypoints: [p], legs: [], startMeters: totalMeters() };
+    save();
+    drawRoute();
+    msg('Start point set. Click the next point.');
+    return;
+  }
+
+  const last = route.waypoints[route.waypoints.length - 1];
+  msg('Requesting route...');
+  try {
+    const geom = $('straight').checked ? [last, p] : await fetchLeg(last, p);
+    route.legs.push(geom);
+    route.waypoints.push(p);
+    save();
+    drawRoute();
+    msg('Leg added.');
+  } catch (err) {
+    msg('Routing failed (' + err.message + '). Point not added.');
+  }
+}
+
+async function fetchLeg(a, b) {
+  const url = `https://router.project-osrm.org/route/v1/driving/${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=geojson`;
+  const res = await fetch(url);
+  const data = await res.json();
+  if (data.code !== 'Ok') throw new Error(data.code || 'no route');
+  return data.routes[0].geometry.coordinates.map(c => [c[1], c[0]]);
+}
+
+function fullPath() {
+  const path = [];
+  route.legs.forEach(leg => leg.forEach(pt => path.push(pt)));
+  return path;
+}
+
+function hav(a, b) {
+  const R = 6371000, toR = x => x * Math.PI / 180;
+  const dLat = toR(b[0] - a[0]), dLng = toR(b[1] - a[1]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toR(a[0])) * Math.cos(toR(b[0])) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+function pathLength(path) {
+  let s = 0;
+  for (let i = 1; i < path.length; i++) s += hav(path[i - 1], path[i]);
+  return s;
+}
+
+function pointAt(path, d) {
+  let acc = 0;
+  for (let i = 1; i < path.length; i++) {
+    const seg = hav(path[i - 1], path[i]);
+    if (acc + seg >= d) {
+      const t = seg ? (d - acc) / seg : 0;
+      return [
+        path[i - 1][0] + (path[i][0] - path[i - 1][0]) * t,
+        path[i - 1][1] + (path[i][1] - path[i - 1][1]) * t
+      ];
+    }
+    acc += seg;
+  }
+  return path[path.length - 1];
+}
+
+function drawRoute() {
+  routeLayer.clearLayers();
+  wpLayer.clearLayers();
+  const path = fullPath();
+  if (path.length > 1) L.polyline(path, { color: '#1d3b5c', weight: 4 }).addTo(routeLayer);
+  route.waypoints.forEach((w, i) => {
+    L.circleMarker(w, { radius: 6, color: '#1d3b5c', fillColor: '#fff', fillOpacity: 1 })
+      .bindTooltip(i === 0 ? 'Start' : `Point ${i + 1}`).addTo(wpLayer);
+  });
+
+  const total = pathLength(path);
+  const rowed = Math.max(0, totalMeters() - route.startMeters);
+  let pos = null;
+  if (path.length > 1) pos = pointAt(path, Math.min(rowed, total));
+  else if (route.waypoints.length) pos = route.waypoints[0];
+
+  if (rowMarker) { map.removeLayer(rowMarker); rowMarker = null; }
+  if (pos) {
+    rowMarker = L.circleMarker(pos, { radius: 9, color: '#e67e22', fillColor: '#e67e22', fillOpacity: 0.9 })
+      .bindTooltip('You are here').addTo(map);
+  }
+
+  $('routeInfo').textContent = route.waypoints.length
+    ? `Rowed on route: ${(rowed / MILE).toFixed(2)} mi of ${(total / MILE).toFixed(2)} mi${total > 0 && rowed >= total ? ' (route complete)' : ''}`
+    : 'No route yet. Click the map to place a start point.';
+}
+
+function fitRoute() {
+  const pts = fullPath().concat(route.waypoints);
+  if (pts.length) map.fitBounds(pts, { padding: [30, 30] });
+}
+
+function renderAll() {
+  renderRecent();
+  renderHistory();
+  drawRoute();
+}
+renderAll();
 </script>
 </body>
 </html>
